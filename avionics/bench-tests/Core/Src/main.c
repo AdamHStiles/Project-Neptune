@@ -18,10 +18,9 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "lsm6dsv320x_reg.h"
+#include "imu.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -31,7 +30,6 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define IMU_SPI_READ_BIT       0x80U
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -49,7 +47,10 @@ SPI_HandleTypeDef hspi4;
 UART_HandleTypeDef huart3;
 
 /* USER CODE BEGIN PV */
-
+/*
+ * This variable stores the result of the IMU identity check.
+ */
+volatile int32_t imu_identity_status = 1;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -107,7 +108,7 @@ int main(void)
   MX_SPI2_Init();
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
-
+  imu_identity_status = imu_check_identity(&hspi4);
   /* USER CODE END 2 */
 
   /* Infinite loop */

@@ -31,12 +31,28 @@
 		<nature>com.st.stm32cube.ide.mcu.MCURootProjectNature</nature>
 		<nature>org.eclipse.cdt.managedbuilder.core.managedBuildNature</nature>
 		<nature>org.eclipse.cdt.managedbuilder.core.ScannerConfigNature</nature>
+		<nature>org.eclipse.cdt.core.ccnature</nature>
 	</natures>
 	<linkedResources>
 		<link>
-			<name>Core</name>
+			<name>Core/Inc</name>
 			<type>2</type>
-			<locationURI>PARENT-1-PROJECT_LOC/Core</locationURI>
+			<locationURI>PARENT-1-PROJECT_LOC/Core/Inc</locationURI>
+		</link>
+		<link>
+			<name>Core/Startup</name>
+			<type>2</type>
+			<locationURI>PARENT-1-PROJECT_LOC/Core/Startup</locationURI>
+		</link>
+		<link>
+			<name>Core/Src/syscalls.c</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/Core/Src/syscalls.c</locationURI>
+		</link>
+		<link>
+			<name>Core/Src/sysmem.c</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/Core/Src/sysmem.c</locationURI>
 		</link>
 		<link>
 			<name>neptune_h533re_bench.ioc</name>
