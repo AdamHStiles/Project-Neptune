@@ -52,7 +52,7 @@ int32_t imu_check_identity(SPI_HandleTypeDef* spi_handle);
 int32_t imu_initialize(SPI_HandleTypeDef* spi_handle);
 int32_t imu_read_measurements(SPI_HandleTypeDef* spi_handle, ImuRawMeasurements* measurements);
 int32_t convert_imu_measurements(const ImuRawMeasurements* measurements, ImuMeasurements* converted);
-
+int32_t create_imu_samples(const ImuRawMeasurements* raw, const ImuMeasurements* converted, uint64_t timestamp_us);
 #ifdef __cplusplus
 
 }

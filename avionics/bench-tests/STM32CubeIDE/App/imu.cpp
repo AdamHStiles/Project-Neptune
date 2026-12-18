@@ -36,7 +36,7 @@
 #include "main.h"
 #include "imu.h"
 #include "lsm6dsv320x_reg.h"
-
+#include "sensor_types.hpp"
 #include <cstdint>
 
 
@@ -54,6 +54,11 @@ namespace {
 
     constexpr std::uint8_t imu_spi_read_bit = 0x80U; // This specifies the read bit we use to mask our register address.
     constexpr std::uint32_t spi_timeout_ms = 10U; // This sets the maximum waiting time for each blocking HAL SPI operation, currently set to 10 milliseconds. This prevents the application from waiting indefinitely.
+
+    // These store the latest measurements from the IMU.
+    AccelerometerSample latest_low_g_sample{};
+    AccelerometerSample latest_high_g_sample{};
+    GyroscopeSample latest_gyroscope_sample{};
 
     /*
      * This function's purpose is to allow the IMU driver to read from one or more registers from the IMU using the STM32's SPI.
@@ -525,6 +530,87 @@ extern "C" std::int32_t convert_imu_measurements(const ImuRawMeasurements* raw, 
 
 	return 0;
 
+
+}
+
+
+/*
+ * This function adds the raw and converted IMU measurements into the accelerometer and gyroscope samples.
+ *
+ * Parameters:
+ *  raw - pointer to the raw measurements
+ *  converted - pointer to the converted measurements.
+ *
+ * Return:
+ * 	0 - Function completed successfully.
+ * -1 - Either pointers was null.
+ */
+extern "C" std::int32_t create_imu_samples(const ImuRawMeasurements* raw, const ImuMeasurements* converted, std::uint64_t timestamp_us) {
+
+	if (raw == nullptr || converted == nullptr) {
+		return -1;
+	}
+
+	// Before updating each measurement check to see if both the raw and converted measurements were updated.
+
+	if (raw->low_g_updated != 0 && converted->low_g_updated != 0) {
+
+		latest_low_g_sample.timestamp_us = timestamp_us;
+		latest_low_g_sample.source = AccelerometerSource::LowG;
+
+		latest_low_g_sample.raw_x = raw->low_g_acceleration[0];
+		latest_low_g_sample.raw_y = raw->low_g_acceleration[1];
+		latest_low_g_sample.raw_z = raw->low_g_acceleration[2];
+
+		latest_low_g_sample.raw_available = true;
+
+		latest_low_g_sample.x_mps2 = converted->low_g_acceleration_mps2[0];
+		latest_low_g_sample.y_mps2 = converted->low_g_acceleration_mps2[1];
+		latest_low_g_sample.z_mps2 = converted->low_g_acceleration_mps2[2];
+
+		latest_low_g_sample.valid = true;
+
+
+	}
+
+	if (raw->high_g_updated != 0 && converted->high_g_updated != 0) {
+
+		latest_high_g_sample.timestamp_us = timestamp_us;
+		latest_high_g_sample.source = AccelerometerSource::HighG;
+
+		latest_high_g_sample.raw_x = raw->high_g_acceleration[0];
+		latest_high_g_sample.raw_y = raw->high_g_acceleration[1];
+		latest_high_g_sample.raw_z = raw->high_g_acceleration[2];
+
+		latest_high_g_sample.raw_available = true;
+
+		latest_high_g_sample.x_mps2 = converted->high_g_acceleration_mps2[0];
+		latest_high_g_sample.y_mps2 = converted->high_g_acceleration_mps2[1];
+		latest_high_g_sample.z_mps2 = converted->high_g_acceleration_mps2[2];
+
+		latest_high_g_sample.valid = true;
+
+
+	}
+
+	if (raw->gyroscope_updated != 0 && converted->gyroscope_updated != 0) {
+
+	    latest_gyroscope_sample.timestamp_us = timestamp_us;
+
+	    latest_gyroscope_sample.raw_x = raw->angular_velocity[0];
+	    latest_gyroscope_sample.raw_y = raw->angular_velocity[1];
+	    latest_gyroscope_sample.raw_z = raw->angular_velocity[2];
+
+	    latest_gyroscope_sample.raw_available = true;
+
+	    latest_gyroscope_sample.x_rad_per_s = converted->angular_velocity_rad_per_s[0];
+	    latest_gyroscope_sample.y_rad_per_s = converted->angular_velocity_rad_per_s[1];
+	    latest_gyroscope_sample.z_rad_per_s = converted->angular_velocity_rad_per_s[2];
+
+	    latest_gyroscope_sample.valid = true;
+
+	}
+	return 0;
 
 }
 

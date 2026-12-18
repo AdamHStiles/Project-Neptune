@@ -57,6 +57,7 @@ static ImuMeasurements imu_measurements = {0};
 // 1. means the operation was not performed, 0 means the operation completed successfully, and less than 0 means an error occurred.
 volatile int32_t imu_read_status = 1;
 volatile int32_t imu_conversion_status = 1;
+volatile int32_t imu_sample_creation_status = 1;
 
 // This counts the acquired data.
 volatile uint32_t low_g_sample_count = 0;
@@ -142,27 +143,34 @@ int main(void)
 
 	if (imu_initialization_status == 0) {
 
+		imu_sample_creation_status = 1;
+
 		// Retrieve measurements if the IMU was successfully initialized.
 	    imu_read_status = imu_read_measurements(&hspi4, &raw_imu_measurements);
 
 	    if (imu_read_status == 0) {
 
+	    	const uint64_t imu_timestamp_us = (uint64_t)HAL_GetTick() * 1000ULL;
 	    	// If read was successful then convert the acquired measurements into their physical units.
 	    	imu_conversion_status = convert_imu_measurements(&raw_imu_measurements, &imu_measurements);
 
 	    	if (imu_conversion_status == 0) {
 
-	    	    if (imu_measurements.low_g_updated == 1) {
-	    	        ++low_g_sample_count;
-	    	    }
+	    		imu_sample_creation_status = create_imu_samples(&raw_imu_measurements, &imu_measurements, imu_timestamp_us);
 
-	    	    if (imu_measurements.high_g_updated == 1) {
-	    	        ++high_g_sample_count;
-	    	    }
+	    		if (imu_sample_creation_status == 0) {
+					if (imu_measurements.low_g_updated == 1) {
+						++low_g_sample_count;
+					}
 
-	    	    if (imu_measurements.gyroscope_updated == 1) {
-	    	        ++gyroscope_sample_count;
-	    	    }
+					if (imu_measurements.high_g_updated == 1) {
+						++high_g_sample_count;
+					}
+
+					if (imu_measurements.gyroscope_updated == 1) {
+						++gyroscope_sample_count;
+					}
+	    		}
 	    	}
 	    } else {
 	        imu_conversion_status = 1;
