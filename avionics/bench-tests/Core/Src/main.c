@@ -47,10 +47,24 @@ SPI_HandleTypeDef hspi4;
 UART_HandleTypeDef huart3;
 
 /* USER CODE BEGIN PV */
-/*
- * This variable stores the result of the IMU identity check.
- */
+
+// This stores the raw measurements from the IMU.
+static ImuRawMeasurements raw_imu_measurements = {0};
+// This stores the converted measurements from the IMU.
+static ImuMeasurements imu_measurements = {0};
+
+// This stores results of IMU operation.
+// 1. means the operation was not performed, 0 means the operation completed successfully, and less than 0 means an error occurred.
+volatile int32_t imu_read_status = 1;
+volatile int32_t imu_conversion_status = 1;
+
+// This counts the acquired data.
+volatile uint32_t low_g_sample_count = 0;
+volatile uint32_t high_g_sample_count = 0;
+volatile uint32_t gyroscope_sample_count = 0;
+//This variable stores the result of the IMU identity check.
 volatile int32_t imu_identity_status = 1;
+volatile int32_t imu_initialization_status = 1;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -108,7 +122,14 @@ int main(void)
   MX_SPI2_Init();
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
+
+  // This function call verifies that the device connected to SPI4 is the IMU.
   imu_identity_status = imu_check_identity(&hspi4);
+
+  // Configure the IMU if its identity was verified.
+  if (imu_identity_status == 0) {
+	  imu_initialization_status = imu_initialize(&hspi4);
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -118,7 +139,40 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+
+	if (imu_initialization_status == 0) {
+
+		// Retrieve measurements if the IMU was successfully initialized.
+	    imu_read_status = imu_read_measurements(&hspi4, &raw_imu_measurements);
+
+	    if (imu_read_status == 0) {
+
+	    	// If read was successful then convert the acquired measurements into their physical units.
+	    	imu_conversion_status = convert_imu_measurements(&raw_imu_measurements, &imu_measurements);
+
+	    	if (imu_conversion_status == 0) {
+
+	    	    if (imu_measurements.low_g_updated == 1) {
+	    	        ++low_g_sample_count;
+	    	    }
+
+	    	    if (imu_measurements.high_g_updated == 1) {
+	    	        ++high_g_sample_count;
+	    	    }
+
+	    	    if (imu_measurements.gyroscope_updated == 1) {
+	    	        ++gyroscope_sample_count;
+	    	    }
+	    	}
+	    } else {
+	        imu_conversion_status = 1;
+	        imu_measurements.low_g_updated = 0;
+	        imu_measurements.high_g_updated = 0;
+	        imu_measurements.gyroscope_updated = 0;
+	      }
+	  }
   }
+
   /* USER CODE END 3 */
 }
 

@@ -222,7 +222,12 @@ extern "C" std::int32_t imu_check_identity(SPI_HandleTypeDef* spi_handle) {
  * The initialization  steps are:
  *  1. Software reset to restore it to default settings.
  *  2. Enable Block data update
- *  3. Configure Low-g accelerometer range.
+ *  3. Configure Low-g accelerometer range to plus or minus 2g.
+ *  4. Configure the High-g accelerometer range to plus or minus 64g.
+ *  5. Configure the gyroscope range to plus or minus 250 degrees per second.
+ *  6. Configure the low-g accelerometer to work at 120hz.
+ *  7. Configure the high-g accelerometer to work at 480hz.
+ *  8. Configure the gyroscope to operate at 120hz in high performance mode.
  *
  * Block Data Update is a feature which prevents us from combining two different measurements.
  * For example each accelerometer axis reading is 16 bits, however the IMU registers only hold 8 bits. So the measurement is split between two registers.
@@ -238,9 +243,12 @@ extern "C" std::int32_t imu_check_identity(SPI_HandleTypeDef* spi_handle) {
  *   0 - all configuration operations were successful.
  *   -1 - software reset failed
  *   -2 - failed to enable block data update.
- *   -3 failed to configure low-g accelerometer range.
- *   -4 failed to configure high-g accelerometer range.
- *
+ *   -3 - failed to configure low-g accelerometer range.
+ *   -4 - failed to configure high-g accelerometer range.
+ *   -5 - Failed to configure the gyroscope range.
+ *   -6 - Failed to configure the low-g sampling rate or operating mode.
+ *   -7 - Failed to configure the high-g sampling rate or register output.
+ *   -8 - Failed to configure the gyroscope sampling rate or operating mode.
  */
 extern "C" std::int32_t imu_initialize(SPI_HandleTypeDef* spi_handle) {
 
@@ -273,7 +281,251 @@ extern "C" std::int32_t imu_initialize(SPI_HandleTypeDef* spi_handle) {
 	if (high_g_range_status != 0) {
 		return -4;
 	}
+
+	// Configure the gyroscope to measure angular velocity between -250 and +250 degrees per second on each axis.
+	const std::int32_t gyroscope_range_status = lsm6dsv320x_gy_full_scale_set(&imu_context, LSM6DSV320X_250dps);
+
+	if (gyroscope_range_status != 0) {
+		return -5;
+	}
+
+	//Configure the low g accelerometer to produce 120 measurements per second. LSM6DSV320X_XL_HIGH_PERFORMANCE_MD specifies the accelerometer operating mode, which is required in order to run both low g and high g accelerometers at the same time.
+	const std::int32_t low_g_data_rate_status = lsm6dsv320x_xl_setup(&imu_context, LSM6DSV320X_ODR_AT_120Hz, LSM6DSV320X_XL_HIGH_PERFORMANCE_MD);
+
+	if (low_g_data_rate_status != 0) {
+			return -6;
+		}
+
+	// Configure the high g accelerometer to produce 480 measurements per second. PROPERTY_ENABLE allows those measurements to be available through its output registers.
+	const std::int32_t high_g_data_rate_status = lsm6dsv320x_hg_xl_data_rate_set(&imu_context, LSM6DSV320X_HG_XL_ODR_AT_480Hz, PROPERTY_ENABLE);
+
+	if (high_g_data_rate_status != 0) {
+		return -7;
+	}
+	// Configures the gyroscope to produce 120 measurements per second in high performance mode.
+	const std::int32_t gyroscope_data_rate_status = lsm6dsv320x_gy_setup(&imu_context, LSM6DSV320X_ODR_AT_120Hz, LSM6DSV320X_GY_HIGH_PERFORMANCE_MD);
+
+    if (gyroscope_data_rate_status != 0) {
+    	return -8;
+    }
+
 	return 0;
+}
+
+/*
+ * This function reads the IMU's configuration registers to verify the settings match the ones set during initialization.
+ */
+extern "C" std::int32_t imu_verify_configuration(SPI_HandleTypeDef* spi_handle) {
+
+	const stmdev_ctx_t imu_context = create_imu_context(spi_handle);
+
+	std::uint8_t block_data_update = 0;
+
+	const std::int32_t bdu_read_status = lsm6dsv320x_block_data_update_get(&imu_context, &block_data_update);
+
+	if (bdu_read_status != 0) {
+		return -1;
+	}
+
+	if (block_data_update != PROPERTY_ENABLE) {
+		return -2;
+	}
+
+	lsm6dsv320x_xl_full_scale_t low_g_range{};
+
+	const std::int32_t low_g_range_read_status = lsm6dsv320x_xl_full_scale_get(&imu_context, &low_g_range);
+
+	if (low_g_range_read_status != 0) {
+		return -3;
+	}
+
+	if (low_g_range != LSM6DSV320X_2g) {
+		return -4;
+	}
+
+	lsm6dsv320x_hg_xl_full_scale_t high_g_range{};
+
+	const std::int32_t high_g_range_read_status = lsm6dsv320x_hg_xl_full_scale_get(&imu_context, &high_g_range);
+
+	if (high_g_range_read_status != 0) {
+		return -5;
+	}
+	if (high_g_range != LSM6DSV320X_64g) {
+		return -6;
+	}
+
+	// Due to a design flaw in the IMU driver the gyroscope getter function returns LSM6DSV320X_250dps for unrecognized config values.
+	// Because of this, we will just read directly from the register to read the gyroscope range.
+	std::uint8_t gyroscope_control_register = 0;
+
+	const std::int32_t gyroscope_range_read_status =
+	    lsm6dsv320x_read_reg(&imu_context, LSM6DSV320X_CTRL6, &gyroscope_control_register, 1U);
+
+	if (gyroscope_range_read_status != 0) {
+	    return -7;
+	}
+
+	// grab the three bits that represent the gyroscope range.
+	const std::uint8_t gyroscope_range =
+	    gyroscope_control_register & 0x07U;
+
+	if (gyroscope_range != LSM6DSV320X_250dps) {
+	    return -8;
+	}
+	// Due to a design flaw in the IMU driver a similar problem discussed above occurs.
+
+	return 0;
+
+}
+
+/*
+ * This function checks if the IMU produced new measurements and retrieves them from the output registers.
+ *
+ * Each measurement contains three 16 bit integers for X, Y, and Z axes.
+ *
+ * Parameters:
+ * 	spi_handle - pointer to STM32 SPI handle.
+ * 	measurements - pointer to the ImuRawMeasurements struct.
+ *
+ * 	return:
+ * 	 0 - Reads were successful
+ * 	-1 - Invalid parameters
+ * 	-2 - Failed to read the IMU's data ready status.
+ * 	-3 - Failed to read the low g acceleration
+ * 	-4 - Failed to read the high g acceleration
+ * 	-5 - Failed to read the angular velocity.
+ *
+ */
+extern "C" std::int32_t imu_read_measurements(SPI_HandleTypeDef* spi_handle, ImuRawMeasurements* measurements) {
+
+	if (measurements == nullptr) {
+		return -1;
+	}
+
+	//Sets the update flags to 0 to prevent previous measurements from being read as new data.
+	measurements->low_g_updated = 0;
+	measurements->high_g_updated = 0;
+	measurements->gyroscope_updated = 0;
+
+	if (spi_handle == nullptr) {
+		return -1;
+	}
+
+    const stmdev_ctx_t imu_context = create_imu_context(spi_handle);
+    lsm6dsv320x_data_ready_t data_ready{};
+    // This function reads the IMU's STATUS_REG register and pulls the data ready bits and stores in them in the data_ready struct.
+	const std::int32_t data_ready_status = lsm6dsv320x_flag_data_ready_get(&imu_context, &data_ready);
+
+	if (data_ready_status != 0) {
+		return -2;
+	}
+	// This indicates that the low-g acceleration measurements are available.
+	if (data_ready.drdy_xl != 0) {
+
+
+		//read X, Y, and Z low-g acceleration measurements and stores it in low_g_acceleration
+		const std::int32_t low_g_read_status = lsm6dsv320x_acceleration_raw_get(&imu_context, measurements->low_g_acceleration);
+
+		if (low_g_read_status != 0) {
+			return -3;
+		}
+
+		measurements-> low_g_updated = 1;
+
+
+	}
+
+	// This indicates that the high-g acceleration measurements are available.
+	if (data_ready.drdy_hgxl != 0) {
+
+		//read X, Y, and Z high-g acceleration measurements and stores it in high_g_acceleration
+		const std::int32_t high_g_read_status = lsm6dsv320x_hg_acceleration_raw_get(&imu_context, measurements->high_g_acceleration);
+
+		if (high_g_read_status != 0) {
+			return -4;
+		}
+
+		measurements-> high_g_updated = 1;
+	}
+	// This indicates that the new gyroscopes measurements are available.
+	if (data_ready.drdy_gy != 0) {
+
+		//read X, Y, and Z gyroscope measurements and stores it in angular_velocity
+		const std::int32_t gyroscope_read_status = lsm6dsv320x_angular_rate_raw_get(&imu_context, measurements->angular_velocity);
+
+		if (gyroscope_read_status != 0) {
+			return -5;
+		}
+
+		measurements->gyroscope_updated = 1;
+
+	}
+
+	return 0;
+}
+
+/*
+ *  This function converts the IMU measurements into their physical units using the IMU driver provided conversion functions.
+ *
+ *  Parameters:
+ *  	raw - Pointer to the raw IMU measurements
+ *  	converted - Pointer to the struct where the converted measurements will be stored.
+ *
+ *  Return:
+ *  	0 - The conversion completed successfully.
+ *     -1 - Either parameter is null.
+ */
+extern "C" std::int32_t convert_imu_measurements(const ImuRawMeasurements* raw, ImuMeasurements* converted) {
+
+	if (raw == nullptr || converted == nullptr) {
+		return -1;
+	}
+
+	constexpr float milligravity_to_mps2 = 0.00980665F;
+	constexpr float millidegrees_to_radians = 3.14159265F / (180.0F * 1000.0F);
+
+	converted->low_g_updated = 0;
+	converted->high_g_updated = 0;
+	converted->gyroscope_updated = 0;
+
+	if (raw->low_g_updated != 0) {
+
+		for (int axis = 0; axis < 3;  ++axis) {
+			const float acceleration_mg = lsm6dsv320x_from_fs2_to_mg(raw->low_g_acceleration[axis]);
+
+			converted->low_g_acceleration_mps2[axis] = acceleration_mg * milligravity_to_mps2;
+		}
+
+
+		converted->low_g_updated = 1;
+	}
+
+	if (raw->high_g_updated != 0) {
+
+		for (int axis = 0; axis < 3; ++axis) {
+			const float acceleration_mg = lsm6dsv320x_from_fs64_to_mg(raw->high_g_acceleration[axis]);
+			converted->high_g_acceleration_mps2[axis] = acceleration_mg * milligravity_to_mps2;
+		}
+
+		converted->high_g_updated = 1;
+	}
+
+	if (raw->gyroscope_updated != 0) {
+
+	    for (int axis = 0; axis < 3; ++axis) {
+
+	        const float angular_velocity_mdps = lsm6dsv320x_from_fs250_to_mdps(raw->angular_velocity[axis]);
+
+	        converted->angular_velocity_rad_per_s[axis] = angular_velocity_mdps * millidegrees_to_radians;
+	    }
+
+	    converted->gyroscope_updated = 1;
+	}
+
+
+	return 0;
+
+
 }
 
 
